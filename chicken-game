@@ -1,0 +1,1017 @@
+import math
+import random
+import sys
+from OpenGL.GL import *
+from OpenGL.GLU import *
+from OpenGL.GLUT import *
+
+
+class Env:
+    NUM_STARS = 220
+    stars = []
+    planet1_angle = 0.0
+    planet2_angle = 0.0
+    angled_camera = True
+
+    @staticmethod
+    def init():
+        glClearColor(0.01, 0.01, 0.05, 1.0)
+        glEnable(GL_DEPTH_TEST)
+        glEnable(GL_LIGHTING)
+        glEnable(GL_LIGHT0)
+        glEnable(GL_COLOR_MATERIAL)
+        glEnable(GL_NORMALIZE)
+        glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE)
+
+        glLightfv(GL_LIGHT0, GL_AMBIENT, [0.30, 0.30, 0.35, 1.0])
+        glLightfv(GL_LIGHT0, GL_DIFFUSE, [0.90, 0.90, 0.95, 1.0])
+        glLightfv(GL_LIGHT0, GL_SPECULAR, [0.80, 0.80, 0.80, 1.0])
+        glLightfv(GL_LIGHT0, GL_POSITION, [5.0, 10.0, 18.0, 1.0])
+
+        Env.stars = [
+            {
+                "x": random.uniform(-28.0, 28.0),
+                "y": random.uniform(-20.0, 20.0),
+                "z": random.uniform(-50.0, -5.0),
+                "speed": random.uniform(0.12, 0.35),
+            }
+            for _ in range(Env.NUM_STARS)
+        ]
+
+    @staticmethod
+    def toggle_camera():
+        Env.angled_camera = not Env.angled_camera
+
+    @staticmethod
+    def apply_camera():
+        if Env.angled_camera:
+            gluLookAt(0.0, -4.5, 19.5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+        else:
+            gluLookAt(0.0, 0.0, 20.5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+
+    @staticmethod
+    def update():
+        for s in Env.stars:
+            s["z"] += s["speed"]
+            if s["z"] > -4.5:
+                s["x"] = random.uniform(-28.0, 28.0)
+                s["y"] = random.uniform(-20.0, 20.0)
+                s["z"] = -50.0
+        Env.planet1_angle = (Env.planet1_angle + 0.3) % 360.0
+        Env.planet2_angle = (Env.planet2_angle + 0.5) % 360.0
+
+    @staticmethod
+    def draw():
+        glPushMatrix()
+        glDisable(GL_LIGHTING)
+        glPointSize(2.2)
+        glBegin(GL_POINTS)
+        for s in Env.stars:
+            brightness = (s["z"] + 50.0) / 45.0
+            glColor3f(brightness, brightness, 1.0)
+            glVertex3f(s["x"], s["y"], s["z"])
+        glEnd()
+        glEnable(GL_LIGHTING)
+        glPopMatrix()
+
+        glPushMatrix()
+        glTranslatef(-13.0, 6.5, -26.0)
+        glRotatef(25.0, 1.0, 0.0, 0.4)
+        glRotatef(Env.planet1_angle, 0.0, 1.0, 0.0)
+        glColor3f(0.85, 0.65, 0.35)
+        glutSolidSphere(2.4, 24, 24)
+        glRotatef(80.0, 1.0, 0.0, 0.0)
+        glScalef(1.0, 1.0, 0.15)
+        glColor3f(0.75, 0.70, 0.55)
+        glutSolidTorus(0.45, 3.8, 12, 32)
+        glPopMatrix()
+
+        glPushMatrix()
+        glTranslatef(14.5, -5.5, -32.0)
+        glRotatef(Env.planet2_angle, 0.2, 1.0, 0.0)
+        glColor3f(0.25, 0.45, 0.90)
+        glutSolidSphere(3.0, 24, 24)
+        glPopMatrix()
+
+
+class Player:
+    MAX_BULLETS = 50
+    RADIUS = 0.85
+    BULLET_RADIUS = 0.25
+
+    x = 0.0
+    y = -4.5
+    speed = 0.22
+    tilt_angle = 0.0
+    weapon_level = 1
+    shoot_cooldown = 0
+    invuln_timer = 0
+    flame_pulse = 0.0
+
+    bullets = []
+    move_left = False
+    move_right = False
+    move_up = False
+    move_down = False
+    firing = False
+
+    @staticmethod
+    def init():
+        Player.x = 0.0
+        Player.y = -4.5
+        Player.tilt_angle = 0.0
+        Player.weapon_level = 1
+        Player.shoot_cooldown = 0
+        Player.invuln_timer = 0
+        Player.move_left = False
+        Player.move_right = False
+        Player.move_up = False
+        Player.move_down = False
+        Player.firing = False
+        Player.bullets = [
+            {"x": 0.0, "y": 0.0, "vx": 0.0, "vy": 0.0, "active": False, "level": 1}
+            for _ in range(Player.MAX_BULLETS)
+        ]
+
+    @staticmethod
+    def spawn_bullet(bx, by, bvx, bvy):
+        for b in Player.bullets:
+            if not b["active"]:
+                b["x"] = bx
+                b["y"] = by
+                b["vx"] = bvx
+                b["vy"] = bvy
+                b["level"] = Player.weapon_level
+                b["active"] = True
+                return
+
+    @staticmethod
+    def shoot():
+        if Player.shoot_cooldown > 0:
+            return
+        if Player.weapon_level == 1:
+            Player.spawn_bullet(Player.x, Player.y + 1.1, 0.0, 0.42)
+            Player.shoot_cooldown = 11
+        elif Player.weapon_level == 2:
+            Player.spawn_bullet(Player.x - 0.42, Player.y + 0.85, 0.0, 0.45)
+            Player.spawn_bullet(Player.x + 0.42, Player.y + 0.85, 0.0, 0.45)
+            Player.shoot_cooldown = 10
+        else:
+            Player.spawn_bullet(Player.x, Player.y + 1.15, 0.0, 0.48)
+            Player.spawn_bullet(Player.x - 0.45, Player.y + 0.80, -0.05, 0.46)
+            Player.spawn_bullet(Player.x + 0.45, Player.y + 0.80, 0.05, 0.46)
+            Player.shoot_cooldown = 9
+
+    @staticmethod
+    def upgrade_weapon():
+        if Player.weapon_level < 3:
+            Player.weapon_level += 1
+
+    @staticmethod
+    def trigger_hit():
+        Player.invuln_timer = 90
+        if Player.weapon_level > 1:
+            Player.weapon_level -= 1
+
+    @staticmethod
+    def update():
+        target_tilt = 0.0
+        if Player.move_left:
+            Player.x -= Player.speed
+            target_tilt = 25.0
+        if Player.move_right:
+            Player.x += Player.speed
+            target_tilt = -25.0
+        if Player.move_up:
+            Player.y += Player.speed
+        if Player.move_down:
+            Player.y -= Player.speed
+
+        Player.x = max(-8.8, min(8.8, Player.x))
+        Player.y = max(-6.0, min(-1.5, Player.y))
+        Player.tilt_angle += (target_tilt - Player.tilt_angle) * 0.18
+
+        if Player.shoot_cooldown > 0:
+            Player.shoot_cooldown -= 1
+        if Player.invuln_timer > 0:
+            Player.invuln_timer -= 1
+        if Player.firing:
+            Player.shoot()
+
+        Player.flame_pulse += 0.45
+
+        for b in Player.bullets:
+            if b["active"]:
+                b["x"] += b["vx"]
+                b["y"] += b["vy"]
+                if b["y"] > 7.8 or b["x"] < -11.0 or b["x"] > 11.0:
+                    b["active"] = False
+
+    @staticmethod
+    def draw_ship_model():
+        glPushMatrix()
+        glColor3f(0.88, 0.90, 0.95)
+        glRotatef(-90.0, 1.0, 0.0, 0.0)
+        glTranslatef(0.0, 0.0, -0.7)
+        glutSolidCone(0.42, 1.75, 16, 16)
+        glPopMatrix()
+
+        glPushMatrix()
+        glColor3f(0.10, 0.80, 1.0)
+        glTranslatef(0.0, 0.1, 0.25)
+        glScalef(0.24, 0.42, 0.20)
+        glutSolidSphere(1.0, 14, 14)
+        glPopMatrix()
+
+        glPushMatrix()
+        glColor3f(0.85, 0.15, 0.20)
+        glTranslatef(0.0, -0.35, 0.0)
+        glScalef(1.8, 0.55, 0.12)
+        glutSolidCube(1.0)
+        glPopMatrix()
+
+        glColor3f(0.35, 0.38, 0.45)
+        for side in (-1, 1):
+            glPushMatrix()
+            glTranslatef(side * 0.82, -0.2, 0.0)
+            glScalef(0.14, 0.65, 0.14)
+            glutSolidCube(1.0)
+            glPopMatrix()
+
+        glPushMatrix()
+        glDisable(GL_LIGHTING)
+        flame_len = 0.55 + 0.22 * math.sin(Player.flame_pulse)
+        glTranslatef(0.0, -0.72, 0.0)
+        glRotatef(90.0, 1.0, 0.0, 0.0)
+        glColor3f(1.0, 0.55, 0.05)
+        glutSolidCone(0.24, flame_len, 10, 10)
+        glColor3f(1.0, 0.95, 0.35)
+        glutSolidCone(0.13, flame_len * 0.6, 10, 10)
+        glEnable(GL_LIGHTING)
+        glPopMatrix()
+
+    @staticmethod
+    def draw():
+        if Player.invuln_timer == 0 or (Player.invuln_timer // 5) % 2 == 0:
+            glPushMatrix()
+            glTranslatef(Player.x, Player.y, 0.0)
+            glRotatef(Player.tilt_angle, 0.0, 1.0, 0.0)
+            glRotatef(Player.tilt_angle * 0.35, 0.0, 0.0, 1.0)
+            Player.draw_ship_model()
+            glPopMatrix()
+
+        glDisable(GL_LIGHTING)
+        for b in Player.bullets:
+            if not b["active"]:
+                continue
+            glPushMatrix()
+            glTranslatef(b["x"], b["y"], 0.0)
+            if b["level"] == 1:
+                glColor3f(1.0, 0.25, 0.25)
+            elif b["level"] == 2:
+                glColor3f(0.20, 1.0, 0.35)
+            else:
+                glColor3f(1.0, 0.90, 0.15)
+            glScalef(0.14, 0.65, 0.14)
+            glutSolidSphere(0.55, 8, 8)
+            glPopMatrix()
+        glEnable(GL_LIGHTING)
+
+
+class Enemies:
+    MAX_CHICKENS = 24
+    CHICKEN_RADIUS = 0.65
+    BOSS_RADIUS = 2.10
+
+    chickens = []
+    active_count = 0
+    formation_dir = 1.0
+    formation_speed = 0.055
+
+    boss_active = False
+    boss_x = 0.0
+    boss_y = 3.8
+    boss_hp = 45
+    boss_max_hp = 45
+    boss_time = 0.0
+
+    global_wing_time = 0.0
+
+    @staticmethod
+    def spawn_wave(wave_num):
+        Enemies.boss_active = False
+        Enemies.active_count = 0
+        Enemies.formation_dir = 1.0
+        Enemies.chickens = [
+            {"x": 0.0, "y": 0.0, "alive": False, "hp": 1, "max_hp": 1, "wing_phase": 0.0}
+            for _ in range(Enemies.MAX_CHICKENS)
+        ]
+
+        if wave_num == 1:
+            rows, cols = 3, 6
+            Enemies.formation_speed = 0.055
+            idx = 0
+            for r in range(rows):
+                for c in range(cols):
+                    Enemies.chickens[idx] = {
+                        "x": -5.75 + c * 2.3,
+                        "y": 5.3 - r * 1.6,
+                        "alive": True,
+                        "hp": 1,
+                        "max_hp": 1,
+                        "wing_phase": (r + c) * 0.5,
+                    }
+                    idx += 1
+            Enemies.active_count = idx
+        elif wave_num == 2:
+            rows, cols = 4, 6
+            Enemies.formation_speed = 0.08
+            idx = 0
+            for r in range(rows):
+                for c in range(cols):
+                    Enemies.chickens[idx] = {
+                        "x": -5.5 + c * 2.2,
+                        "y": 5.6 - r * 1.4,
+                        "alive": True,
+                        "hp": 2,
+                        "max_hp": 2,
+                        "wing_phase": (r + c) * 0.6,
+                    }
+                    idx += 1
+            Enemies.active_count = idx
+        else:
+            Enemies.boss_active = True
+            Enemies.boss_x = 0.0
+            Enemies.boss_y = 3.8
+            Enemies.boss_max_hp = 45
+            Enemies.boss_hp = Enemies.boss_max_hp
+            Enemies.boss_time = 0.0
+
+    @staticmethod
+    def all_dead():
+        if Enemies.boss_active:
+            return Enemies.boss_hp <= 0
+        for i in range(Enemies.active_count):
+            if Enemies.chickens[i]["alive"]:
+                return False
+        return True
+
+    @staticmethod
+    def get_random_shooter():
+        if Enemies.boss_active and Enemies.boss_hp > 0:
+            return Enemies.boss_x + random.uniform(-1.0, 1.0) * 1.2, Enemies.boss_y - 1.5
+        alive = [Enemies.chickens[i] for i in range(Enemies.active_count) if Enemies.chickens[i]["alive"]]
+        if not alive:
+            return None
+        pick = random.choice(alive)
+        return pick["x"], pick["y"] - 0.5
+
+    @staticmethod
+    def update():
+        Enemies.global_wing_time += 0.18
+
+        if Enemies.boss_active and Enemies.boss_hp > 0:
+            Enemies.boss_time += 0.032
+            Enemies.boss_x = 6.2 * math.sin(Enemies.boss_time)
+            Enemies.boss_y = 3.8 + 0.85 * math.sin(Enemies.boss_time * 2.0)
+            return
+
+        hit_edge = False
+        for i in range(Enemies.active_count):
+            c = Enemies.chickens[i]
+            if not c["alive"]:
+                continue
+            next_x = c["x"] + Enemies.formation_dir * Enemies.formation_speed
+            if next_x > 8.8 or next_x < -8.8:
+                hit_edge = True
+                break
+        if hit_edge:
+            Enemies.formation_dir = -Enemies.formation_dir
+
+        for i in range(Enemies.active_count):
+            if Enemies.chickens[i]["alive"]:
+                Enemies.chickens[i]["x"] += Enemies.formation_dir * Enemies.formation_speed
+
+    @staticmethod
+    def draw_chicken_model(wing_angle, is_armored, is_boss):
+        glPushMatrix()
+        if is_boss:
+            glColor3f(0.95, 0.25, 0.20)
+        elif is_armored:
+            glColor3f(0.45, 0.72, 1.0)
+        else:
+            glColor3f(0.96, 0.94, 0.88)
+        glScalef(0.55, 0.62, 0.50)
+        glutSolidSphere(1.0, 16, 16)
+        glPopMatrix()
+
+        glPushMatrix()
+        glColor3f(0.90, 0.10, 0.12)
+        glTranslatef(0.0, 0.62, 0.05)
+        glScalef(0.16, 0.25, 0.30)
+        glutSolidSphere(1.0, 10, 10)
+        glPopMatrix()
+
+        glPushMatrix()
+        glColor3f(1.0, 0.65, 0.0)
+        glTranslatef(0.0, 0.05, 0.45)
+        glutSolidCone(0.18, 0.42, 10, 10)
+        glPopMatrix()
+
+        glColor3f(0.05, 0.05, 0.05)
+        for side in (-1, 1):
+            glPushMatrix()
+            glTranslatef(side * 0.22, 0.22, 0.44)
+            glutSolidSphere(0.08, 8, 8)
+            glPopMatrix()
+
+        if is_boss:
+            glColor3f(0.80, 0.15, 0.15)
+        elif is_armored:
+            glColor3f(0.30, 0.55, 0.90)
+        else:
+            glColor3f(0.88, 0.85, 0.78)
+
+        for side in (-1, 1):
+            glPushMatrix()
+            glTranslatef(side * 0.48, 0.08, 0.0)
+            glRotatef(side * wing_angle, 0.0, 0.0, 1.0)
+            glTranslatef(side * 0.28, 0.0, 0.0)
+            glScalef(0.55, 0.14, 0.32)
+            glutSolidSphere(1.0, 10, 10)
+            glPopMatrix()
+
+        glColor3f(1.0, 0.65, 0.0)
+        for side in (-1, 1):
+            glPushMatrix()
+            glTranslatef(side * 0.20, -0.62, 0.0)
+            glScalef(0.12, 0.18, 0.20)
+            glutSolidCube(1.0)
+            glPopMatrix()
+
+    @staticmethod
+    def draw_boss_health_bar():
+        ratio = max(0.0, float(Enemies.boss_hp) / float(Enemies.boss_max_hp))
+        bar_w = 4.2
+
+        glPushMatrix()
+        glDisable(GL_LIGHTING)
+        glTranslatef(Enemies.boss_x, Enemies.boss_y + 2.6, 0.5)
+
+        glColor3f(0.3, 0.05, 0.05)
+        glBegin(GL_QUADS)
+        glVertex2f(-bar_w / 2, -0.18)
+        glVertex2f(bar_w / 2, -0.18)
+        glVertex2f(bar_w / 2, 0.18)
+        glVertex2f(-bar_w / 2, 0.18)
+        glEnd()
+
+        glColor3f(1.0 - ratio, ratio, 0.1)
+        glBegin(GL_QUADS)
+        glVertex2f(-bar_w / 2, -0.15)
+        glVertex2f(-bar_w / 2 + bar_w * ratio, -0.15)
+        glVertex2f(-bar_w / 2 + bar_w * ratio, 0.15)
+        glVertex2f(-bar_w / 2, 0.15)
+        glEnd()
+
+        glEnable(GL_LIGHTING)
+        glPopMatrix()
+
+    @staticmethod
+    def draw():
+        if Enemies.boss_active and Enemies.boss_hp > 0:
+            glPushMatrix()
+            glTranslatef(Enemies.boss_x, Enemies.boss_y, 0.0)
+            glScalef(3.2, 3.2, 3.2)
+            wing = 28.0 * math.sin(Enemies.global_wing_time * 0.8)
+            Enemies.draw_chicken_model(wing, False, True)
+            glPopMatrix()
+            Enemies.draw_boss_health_bar()
+            return
+
+        for i in range(Enemies.active_count):
+            c = Enemies.chickens[i]
+            if not c["alive"]:
+                continue
+            glPushMatrix()
+            bob_y = 0.12 * math.sin(Enemies.global_wing_time + c["wing_phase"])
+            glTranslatef(c["x"], c["y"] + bob_y, 0.0)
+            wing = 35.0 * math.sin(Enemies.global_wing_time + c["wing_phase"])
+            Enemies.draw_chicken_model(wing, c["hp"] > 1, False)
+            glPopMatrix()
+
+
+class Effects:
+    MAX_EGGS = 40
+    MAX_POWERUPS = 20
+    MAX_PARTICLES = 180
+    EGG_RADIUS = 0.25
+    POWERUP_RADIUS = 0.38
+
+    eggs = []
+    powerups = []
+    particles = []
+
+    @staticmethod
+    def init():
+        Effects.eggs = [
+            {"x": 0.0, "y": 0.0, "speed": 0.13, "rot": 0.0, "active": False}
+            for _ in range(Effects.MAX_EGGS)
+        ]
+        Effects.powerups = [
+            {"x": 0.0, "y": 0.0, "rot": 0.0, "type": 0, "active": False}
+            for _ in range(Effects.MAX_POWERUPS)
+        ]
+        Effects.particles = [
+            {"x": 0.0, "y": 0.0, "z": 0.0, "vx": 0.0, "vy": 0.0, "vz": 0.0, "life": 0.0, "r": 1.0, "g": 1.0, "b": 1.0, "active": False}
+            for _ in range(Effects.MAX_PARTICLES)
+        ]
+
+    @staticmethod
+    def spawn_egg(x, y, speed=0.13):
+        for e in Effects.eggs:
+            if not e["active"]:
+                e["x"] = x
+                e["y"] = y
+                e["speed"] = speed
+                e["rot"] = 0.0
+                e["active"] = True
+                return
+
+    @staticmethod
+    def spawn_powerup(x, y, ptype):
+        for p in Effects.powerups:
+            if not p["active"]:
+                p["x"] = x
+                p["y"] = y
+                p["rot"] = 0.0
+                p["type"] = ptype
+                p["active"] = True
+                return
+
+    @staticmethod
+    def spawn_explosion(x, y, is_ship=False):
+        spawned = 0
+        for pt in Effects.particles:
+            if spawned >= 16:
+                break
+            if not pt["active"]:
+                pt["x"] = x
+                pt["y"] = y
+                pt["z"] = 0.0
+                pt["vx"] = random.uniform(-1.0, 1.0) * 0.22
+                pt["vy"] = random.uniform(-1.0, 1.0) * 0.22
+                pt["vz"] = random.uniform(-1.0, 1.0) * 0.18
+                pt["life"] = 1.0
+                if is_ship:
+                    pt["r"] = 1.0
+                    pt["g"] = 0.35 if random.randint(0, 1) == 0 else 0.90
+                    pt["b"] = 0.10
+                else:
+                    if random.randint(0, 1) == 0:
+                        pt["r"], pt["g"], pt["b"] = 1.0, 0.98, 0.92
+                    else:
+                        pt["r"], pt["g"], pt["b"] = 1.0, 0.55, 0.10
+                pt["active"] = True
+                spawned += 1
+
+    @staticmethod
+    def update():
+        for e in Effects.eggs:
+            if e["active"]:
+                e["y"] -= e["speed"]
+                e["rot"] += 6.0
+                if e["y"] < -7.5:
+                    e["active"] = False
+
+        for p in Effects.powerups:
+            if p["active"]:
+                p["y"] -= 0.085
+                p["rot"] += 3.5
+                if p["y"] < -7.5:
+                    p["active"] = False
+
+        for pt in Effects.particles:
+            if pt["active"]:
+                pt["x"] += pt["vx"]
+                pt["y"] += pt["vy"]
+                pt["z"] += pt["vz"]
+                pt["life"] -= 0.032
+                if pt["life"] <= 0.0:
+                    pt["active"] = False
+
+    @staticmethod
+    def draw():
+        for e in Effects.eggs:
+            if not e["active"]:
+                continue
+            glPushMatrix()
+            glTranslatef(e["x"], e["y"], 0.0)
+            glRotatef(e["rot"], 0.2, 1.0, 0.0)
+            glColor3f(0.98, 0.96, 0.86)
+            glScalef(0.20, 0.28, 0.20)
+            glutSolidSphere(1.0, 12, 12)
+            glPopMatrix()
+
+        for p in Effects.powerups:
+            if not p["active"]:
+                continue
+            glPushMatrix()
+            glTranslatef(p["x"], p["y"], 0.0)
+            glRotatef(p["rot"], 0.0, 1.0, 0.3)
+
+            if p["type"] == 0:
+                glColor3f(0.75, 0.38, 0.12)
+                glPushMatrix()
+                glTranslatef(0.0, 0.12, 0.0)
+                glScalef(0.25, 0.32, 0.22)
+                glutSolidSphere(1.0, 10, 10)
+                glPopMatrix()
+
+                glColor3f(0.95, 0.95, 0.95)
+                glPushMatrix()
+                glTranslatef(0.0, -0.22, 0.0)
+                glScalef(0.09, 0.32, 0.09)
+                glutSolidCube(1.0)
+                glPopMatrix()
+            else:
+                glColor3f(0.15, 0.85, 0.35)
+                glutSolidCube(0.52)
+                glColor3f(1.0, 0.85, 0.10)
+                glPushMatrix()
+                glScalef(0.56, 0.14, 0.56)
+                glutSolidCube(1.0)
+                glPopMatrix()
+                glPushMatrix()
+                glScalef(0.14, 0.56, 0.56)
+                glutSolidCube(1.0)
+                glPopMatrix()
+            glPopMatrix()
+
+        glDisable(GL_LIGHTING)
+        for pt in Effects.particles:
+            if not pt["active"]:
+                continue
+            glPushMatrix()
+            glTranslatef(pt["x"], pt["y"], pt["z"])
+            glColor3f(pt["r"], pt["g"], pt["b"])
+            glutSolidCube(0.24 * pt["life"])
+            glPopMatrix()
+        glEnable(GL_LIGHTING)
+
+
+class UI:
+    MENU = 0
+    PLAYING = 1
+    PAUSED = 2
+    GAMEOVER = 3
+    VICTORY = 4
+
+    state = MENU
+    score = 0
+    lives = 3
+    wave = 1
+    weapon_level = 1
+    win_w = 800
+    win_h = 600
+
+    @staticmethod
+    def init():
+        UI.score = 0
+        UI.lives = 3
+        UI.wave = 1
+        UI.weapon_level = 1
+
+    @staticmethod
+    def draw_text(x, y, text, font=GLUT_BITMAP_HELVETICA_18):
+        glRasterPos2f(x, y)
+        for ch in text:
+            glutBitmapCharacter(font, ord(ch))
+
+    @staticmethod
+    def draw_centered_text(y, text, font=GLUT_BITMAP_TIMES_ROMAN_24):
+        text_width = sum(glutBitmapWidth(font, ord(ch)) for ch in text)
+        UI.draw_text((UI.win_w - text_width) / 2.0, y, text, font)
+
+    @staticmethod
+    def draw_overlay_box(x1, y1, x2, y2):
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        glColor4f(0.02, 0.02, 0.08, 0.78)
+        glBegin(GL_QUADS)
+        glVertex2f(x1, y1)
+        glVertex2f(x2, y1)
+        glVertex2f(x2, y2)
+        glVertex2f(x1, y2)
+        glEnd()
+        glDisable(GL_BLEND)
+
+    @staticmethod
+    def draw():
+        glMatrixMode(GL_PROJECTION)
+        glPushMatrix()
+        glLoadIdentity()
+        gluOrtho2D(0, UI.win_w, 0, UI.win_h)
+
+        glMatrixMode(GL_MODELVIEW)
+        glPushMatrix()
+        glLoadIdentity()
+
+        glDisable(GL_LIGHTING)
+        glDisable(GL_DEPTH_TEST)
+
+        if UI.state in (UI.PLAYING, UI.PAUSED):
+            UI.draw_overlay_box(0, UI.win_h - 42, float(UI.win_w), float(UI.win_h))
+
+            glColor3f(1.0, 0.92, 0.25)
+            UI.draw_text(18, UI.win_h - 27, f"SCORE: {UI.score}")
+
+            glColor3f(0.40, 0.90, 1.0)
+            UI.draw_text(UI.win_w * 0.30, UI.win_h - 27, f"WAVE: {UI.wave} / 3")
+
+            glColor3f(0.35, 1.0, 0.45)
+            UI.draw_text(UI.win_w * 0.54, UI.win_h - 27, f"WEAPON: LVL {UI.weapon_level}")
+
+            glColor3f(1.0, 0.30, 0.35)
+            UI.draw_text(UI.win_w - 110.0, UI.win_h - 27, f"LIVES: {UI.lives}")
+
+            glColor3f(0.75, 0.75, 0.85)
+            UI.draw_text(
+                15,
+                12,
+                "[WASD/Arrows] Move   [SPACE] Shoot   [C] Camera   [P] Pause",
+                GLUT_BITMAP_HELVETICA_12,
+            )
+
+        if UI.state == UI.MENU:
+            UI.draw_overlay_box(UI.win_w * 0.15, UI.win_h * 0.22, UI.win_w * 0.85, UI.win_h * 0.78)
+            glColor3f(1.0, 0.85, 0.15)
+            UI.draw_centered_text(UI.win_h * 0.65, "CHICKEN INVADERS 3D")
+            glColor3f(0.85, 0.92, 1.0)
+            UI.draw_centered_text(UI.win_h * 0.52, "Move: WASD / Arrow Keys   |   Shoot: SPACE", GLUT_BITMAP_HELVETICA_18)
+            UI.draw_centered_text(UI.win_h * 0.45, "Toggle 3D Camera: C   |   Pause: P", GLUT_BITMAP_HELVETICA_18)
+            glColor3f(0.25, 1.0, 0.45)
+            UI.draw_centered_text(UI.win_h * 0.32, "PRESS [ENTER] TO START", GLUT_BITMAP_TIMES_ROMAN_24)
+        elif UI.state == UI.PAUSED:
+            UI.draw_overlay_box(UI.win_w * 0.28, UI.win_h * 0.38, UI.win_w * 0.72, UI.win_h * 0.62)
+            glColor3f(1.0, 0.90, 0.20)
+            UI.draw_centered_text(UI.win_h * 0.52, "GAME PAUSED")
+            glColor3f(1.0, 1.0, 1.0)
+            UI.draw_centered_text(UI.win_h * 0.43, "Press [P] to Resume", GLUT_BITMAP_HELVETICA_18)
+        elif UI.state == UI.GAMEOVER:
+            UI.draw_overlay_box(UI.win_w * 0.20, UI.win_h * 0.28, UI.win_w * 0.80, UI.win_h * 0.72)
+            glColor3f(1.0, 0.22, 0.22)
+            UI.draw_centered_text(UI.win_h * 0.58, "GAME OVER!")
+            glColor3f(1.0, 1.0, 1.0)
+            UI.draw_centered_text(UI.win_h * 0.47, f"Final Score: {UI.score}", GLUT_BITMAP_HELVETICA_18)
+            glColor3f(0.35, 1.0, 0.45)
+            UI.draw_centered_text(UI.win_h * 0.36, "PRESS [ENTER] TO PLAY AGAIN", GLUT_BITMAP_HELVETICA_18)
+        elif UI.state == UI.VICTORY:
+            UI.draw_overlay_box(UI.win_w * 0.18, UI.win_h * 0.28, UI.win_w * 0.82, UI.win_h * 0.72)
+            glColor3f(0.25, 1.0, 0.40)
+            UI.draw_centered_text(UI.win_h * 0.58, "VICTORY! GALAXY SAVED!")
+            glColor3f(1.0, 0.92, 0.25)
+            UI.draw_centered_text(UI.win_h * 0.47, f"Final Score: {UI.score}", GLUT_BITMAP_HELVETICA_18)
+            glColor3f(1.0, 1.0, 1.0)
+            UI.draw_centered_text(UI.win_h * 0.36, "PRESS [ENTER] TO PLAY AGAIN", GLUT_BITMAP_HELVETICA_18)
+
+        glEnable(GL_DEPTH_TEST)
+        glEnable(GL_LIGHTING)
+
+        glPopMatrix()
+        glMatrixMode(GL_PROJECTION)
+        glPopMatrix()
+        glMatrixMode(GL_MODELVIEW)
+
+
+egg_timer = 0
+
+
+def is_hit(x1, y1, r1, x2, y2, r2):
+    dx = x1 - x2
+    dy = y1 - y2
+    return (dx * dx + dy * dy) < ((r1 + r2) * (r1 + r2))
+
+
+def start_new_game():
+    global egg_timer
+    UI.init()
+    Player.init()
+    Effects.init()
+    Enemies.spawn_wave(1)
+    egg_timer = 40
+    UI.state = UI.PLAYING
+
+
+def handle_collisions():
+    for b in Player.bullets:
+        if not b["active"]:
+            continue
+
+        if Enemies.boss_active and Enemies.boss_hp > 0:
+            if is_hit(b["x"], b["y"], Player.BULLET_RADIUS, Enemies.boss_x, Enemies.boss_y, Enemies.BOSS_RADIUS):
+                b["active"] = False
+                Enemies.boss_hp -= 1
+                UI.score += 20
+                Effects.spawn_explosion(b["x"], b["y"], False)
+
+                if Enemies.boss_hp <= 0:
+                    UI.score += 500
+                    Effects.spawn_explosion(Enemies.boss_x, Enemies.boss_y, True)
+                    Effects.spawn_explosion(Enemies.boss_x - 1.2, Enemies.boss_y + 0.5, False)
+                    Effects.spawn_explosion(Enemies.boss_x + 1.2, Enemies.boss_y - 0.5, False)
+                    UI.state = UI.VICTORY
+            continue
+
+        for i in range(Enemies.active_count):
+            c = Enemies.chickens[i]
+            if not c["alive"]:
+                continue
+            if is_hit(b["x"], b["y"], Player.BULLET_RADIUS, c["x"], c["y"], Enemies.CHICKEN_RADIUS):
+                b["active"] = False
+                c["hp"] -= 1
+
+                if c["hp"] <= 0:
+                    c["alive"] = False
+                    UI.score += 100
+                    Effects.spawn_explosion(c["x"], c["y"], False)
+
+                    chance = random.randint(0, 99)
+                    if chance < 18:
+                        Effects.spawn_powerup(c["x"], c["y"], 0)
+                    elif chance < 30:
+                        Effects.spawn_powerup(c["x"], c["y"], 1)
+                else:
+                    Effects.spawn_explosion(b["x"], b["y"], False)
+                break
+
+    if Player.invuln_timer == 0:
+        for e in Effects.eggs:
+            if not e["active"]:
+                continue
+            if is_hit(e["x"], e["y"], Effects.EGG_RADIUS, Player.x, Player.y, Player.RADIUS):
+                e["active"] = False
+                UI.lives -= 1
+                Player.trigger_hit()
+                Effects.spawn_explosion(Player.x, Player.y, True)
+
+                if UI.lives <= 0:
+                    UI.state = UI.GAMEOVER
+                break
+
+    for p in Effects.powerups:
+        if not p["active"]:
+            continue
+        if is_hit(p["x"], p["y"], Effects.POWERUP_RADIUS, Player.x, Player.y, Player.RADIUS):
+            p["active"] = False
+            if p["type"] == 0:
+                UI.score += 50
+            else:
+                Player.upgrade_weapon()
+                UI.score += 150
+
+
+def display():
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+    glLoadIdentity()
+
+    Env.apply_camera()
+    Env.draw()
+
+    if UI.state in (UI.PLAYING, UI.PAUSED):
+        Player.draw()
+        Enemies.draw()
+        Effects.draw()
+
+    UI.weapon_level = Player.weapon_level
+    UI.draw()
+
+    glutSwapBuffers()
+
+
+def timer(_):
+    global egg_timer
+    Env.update()
+
+    if UI.state == UI.PLAYING:
+        Player.update()
+        Enemies.update()
+        Effects.update()
+        handle_collisions()
+
+        egg_timer -= 1
+        if egg_timer <= 0:
+            shooter = Enemies.get_random_shooter()
+            if shooter is not None:
+                sx, sy = shooter
+                egg_speed = 0.17 if UI.wave == 3 else (0.12 + UI.wave * 0.015)
+                Effects.spawn_egg(sx, sy, egg_speed)
+            egg_timer = 24 if UI.wave == 3 else (52 - UI.wave * 10)
+
+        if Enemies.all_dead() and UI.state == UI.PLAYING:
+            if UI.wave < 3:
+                UI.wave += 1
+                Enemies.spawn_wave(UI.wave)
+                egg_timer = 50
+
+    glutPostRedisplay()
+    glutTimerFunc(16, timer, 0)
+
+
+def reshape(w, h):
+    if h == 0:
+        h = 1
+    UI.win_w = w
+    UI.win_h = h
+    glViewport(0, 0, w, h)
+    glMatrixMode(GL_PROJECTION)
+    glLoadIdentity()
+    gluPerspective(45.0, float(w) / float(h), 0.1, 120.0)
+    glMatrixMode(GL_MODELVIEW)
+
+
+def keyboard_down(key, _x, _y):
+    if key == b"\x1b":
+        sys.exit(0)
+    if key in (b"c", b"C"):
+        Env.toggle_camera()
+    if key in (b"p", b"P"):
+        if UI.state == UI.PLAYING:
+            UI.state = UI.PAUSED
+        elif UI.state == UI.PAUSED:
+            UI.state = UI.PLAYING
+    if key == b"\r":
+        if UI.state in (UI.MENU, UI.GAMEOVER, UI.VICTORY):
+            start_new_game()
+
+    if key in (b"a", b"A"):
+        Player.move_left = True
+    if key in (b"d", b"D"):
+        Player.move_right = True
+    if key in (b"w", b"W"):
+        Player.move_up = True
+    if key in (b"s", b"S"):
+        Player.move_down = True
+    if key == b" ":
+        Player.firing = True
+
+
+def keyboard_up(key, _x, _y):
+    if key in (b"a", b"A"):
+        Player.move_left = False
+    if key in (b"d", b"D"):
+        Player.move_right = False
+    if key in (b"w", b"W"):
+        Player.move_up = False
+    if key in (b"s", b"S"):
+        Player.move_down = False
+    if key == b" ":
+        Player.firing = False
+
+
+def special_down(key, _x, _y):
+    if key == GLUT_KEY_LEFT:
+        Player.move_left = True
+    if key == GLUT_KEY_RIGHT:
+        Player.move_right = True
+    if key == GLUT_KEY_UP:
+        Player.move_up = True
+    if key == GLUT_KEY_DOWN:
+        Player.move_down = True
+
+
+def special_up(key, _x, _y):
+    if key == GLUT_KEY_LEFT:
+        Player.move_left = False
+    if key == GLUT_KEY_RIGHT:
+        Player.move_right = False
+    if key == GLUT_KEY_UP:
+        Player.move_up = False
+    if key == GLUT_KEY_DOWN:
+        Player.move_down = False
+
+
+def main():
+    glutInit(sys.argv)
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH)
+    glutInitWindowSize(800, 600)
+    glutCreateWindow(b"Chicken Invaders 3D - OpenGL")
+
+    Env.init()
+    UI.init()
+    Player.init()
+    Effects.init()
+
+    glutDisplayFunc(display)
+    glutReshapeFunc(reshape)
+    glutKeyboardFunc(keyboard_down)
+    glutKeyboardUpFunc(keyboard_up)
+    glutSpecialFunc(special_down)
+    glutSpecialUpFunc(special_up)
+    glutTimerFunc(16, timer, 0)
+
+    glutMainLoop()
+
+
+if __name__ == "__main__":
+    main()
